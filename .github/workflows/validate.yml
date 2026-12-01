@@ -1,0 +1,35 @@
+name: Validate OpenClaw Plugin
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Run unit tests
+        run: node --test test/index.test.mjs
+      - name: Validate manifests and tarball contents
+        run: |
+          node -e '
+            const fs = require("fs");
+            const manifest = JSON.parse(fs.readFileSync("openclaw.plugin.json", "utf8"));
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            if (manifest.id !== "belo-ai") throw new Error("unexpected id");
+            if (!manifest.skills?.includes("./skills")) throw new Error("missing skills");
+            if (manifest.mcpServers?.belo?.url !== "https://belo.ai/mcp") throw new Error("missing mcpServers.belo");
+            if (!pkg.files?.includes("skills")) throw new Error("skills missing from package.json files");
+            console.log("OpenClaw manifest & package checks OK");
+          '
+          npm pack --dry-run

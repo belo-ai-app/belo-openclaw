@@ -1,0 +1,57 @@
+{
+  "name": "@belo-ai/openclaw-belo",
+  "version": "1.0.0",
+  "description": "Belo AI for OpenClaw. Sends charts, tables and apps to chat as native attachments with a short link to the page with data, sources and code.",
+  "type": "module",
+  "main": "src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./client": "./src/client.mjs"
+  },
+  "files": [
+    "src",
+    "assets",
+    "skills",
+    "openclaw.plugin.json",
+    "README.md"
+  ],
+  "private": true,
+  "license": "MIT",
+  "homepage": "https://belo.ai",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/belo-ai-app/belo-openclaw.git"
+  },
+  "bugs": {
+    "url": "https://github.com/belo-ai-app/belo-openclaw/issues"
+  },
+  "keywords": [
+    "openclaw",
+    "clawhub",
+    "belo-ai",
+    "mcp",
+    "telegram",
+    "charts",
+    "data-analysis"
+  ],
+  "peerDependencies": {
+    "openclaw": ">=2026.11.12"
+  },
+  "openclaw": {
+    "extensions": [
+      "./src/index.mjs"
+    ],
+    "compat": {
+      "pluginApi": ">=2026.11.12"
+    },
+    "build": {
+      "openclawVersion": "2026.11.12"
+    }
+  },
+  "scripts": {
+    "test": "node --test test/index.test.mjs"
+  },
+  "engines": {
+    "node": ">=24.16.0 <25 || >=26.1.0"
+  }
+}

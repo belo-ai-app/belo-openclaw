@@ -1,0 +1,63 @@
+{
+  "id": "belo-ai",
+  "name": "Belo AI",
+  "description": "Data analysis you can verify. Query Belo Lake (FRED, Eurostat, OECD, ECB, BIS, World Bank, Google Data Commons) or your own databases, and send charts and pocket A5 methodology PDFs in Telegram.",
+  "version": "1.0.0",
+  "categories": ["data-analytics"],
+  "recommendedPrompts": [
+    "What's happened to US unemployment since 2015? Chart FRED series UNRATE and send it here.",
+    "Compare US and Euro Area inflation since 2018 in Belo Lake and send the chart.",
+    "Send the pocket methodology PDF for the chart above."
+  ],
+  "contracts": {
+    "tools": ["belo_deliver"]
+  },
+  "skills": ["./skills"],
+  "mcpServers": {
+    "belo": {
+      "transport": "streamable-http",
+      "url": "https://belo.ai/mcp",
+      "auth": "oauth",
+      "oauth": {
+        "scope": "mcp:read mcp:write"
+      }
+    }
+  },
+  "activation": {
+    "onStartup": true
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "accessToken": {
+        "type": "string",
+        "description": "Belo access token. Create a time-limited API key in Belo under Settings."
+      },
+      "mcpUrl": {
+        "type": "string",
+        "description": "Belo MCP endpoint.",
+        "default": "https://belo.ai/mcp"
+      },
+      "locale": {
+        "type": "string",
+        "description": "BCP-47 locale for captions, such as en-US or pt-BR.",
+        "default": "en-US"
+      }
+    }
+  },
+  "uiHints": {
+    "accessToken": {
+      "label": "Belo access token",
+      "placeholder": "Paste your Belo access token",
+      "sensitive": true
+    },
+    "mcpUrl": {
+      "label": "Belo MCP endpoint"
+    },
+    "locale": {
+      "label": "Caption language",
+      "placeholder": "en-US"
+    }
+  }
+}
