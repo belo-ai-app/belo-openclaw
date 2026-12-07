@@ -15,6 +15,7 @@ on:
         default: charts,data-analysis,telegram,mcp,pdf
 
 permissions:
+  actions: read
   contents: read
   id-token: write
 
