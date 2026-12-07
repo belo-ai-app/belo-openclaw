@@ -4,6 +4,7 @@ import { access, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { callBeloDeliver } from "../src/client.mjs";
 import {
   canDeliverSourceReply,
   deliverBeloResult,
@@ -13,8 +14,8 @@ import {
 import { registerBeloTools } from "../src/tool.mjs";
 
 const ASSET_LINK = "https://belo.ai/a/11111111-1111-4111-8111-111111111111";
-const CHART_BYTES = Buffer.from("chart-png-bytes");
-const PDF_BYTES = Buffer.from("%PDF-1.7 methodology");
+const CHART_BYTES = Buffer.from("89504e470d0a1a0a00ff80", "hex");
+const PDF_BYTES = Buffer.from("255044462d312e370a00ff80", "hex");
 const PDF_URI =
   "belo-attachment://deliver/pdf/cccccccccccccccc/brazil-unemployment-methodology.pdf";
 
@@ -91,6 +92,43 @@ async function withTempDir(run) {
   }
 }
 
+test("callBeloDeliver rejects untrusted destinations before sending the bearer token", async () => {
+  for (const mcpUrl of [
+    "http://belo.ai/mcp",
+    "https://notbelo.ai/mcp",
+    "https://belo.ai.example.com/mcp",
+    "http://127.0.0.1:3000/mcp",
+  ]) {
+    await assert.rejects(
+      callBeloDeliver({
+        mcpUrl,
+        accessToken: "test-oauth-token",
+        args: {},
+        fetchImpl: () => assert.fail("must not send a request"),
+      }),
+      /mcpUrl must use HTTPS on belo\.ai/
+    );
+  }
+});
+
+test("callBeloDeliver accepts a Belo subdomain endpoint and refuses redirects", async () => {
+  const mcpUrl = "https://eu.belo.ai/mcp";
+  await assert.rejects(
+    callBeloDeliver({
+      mcpUrl,
+      accessToken: "test-oauth-token",
+      args: {},
+      fetchImpl: (url, init) => {
+        assert.equal(url, mcpUrl);
+        assert.equal(init.headers.Authorization, "Bearer test-oauth-token");
+        assert.equal(init.redirect, "error");
+        return new Response(null, { status: 307 });
+      },
+    }),
+    /HTTP 307/
+  );
+});
+
 test("canDeliverSourceReply allows Telegram/WhatsApp and blocks unsupported or disabled channels", () => {
   assert.equal(canDeliverSourceReply({ channel: "telegram" }), true);
   assert.equal(canDeliverSourceReply({ channel: "whatsapp" }), true);
@@ -118,6 +156,36 @@ test("writeInlineMedia writes the inline chart image and embedded methodology PD
       "brazil-unemployment-methodology.pdf"
     );
     assert.deepEqual(await readFile(files[1].path), PDF_BYTES);
+  });
+});
+
+test("writeInlineMedia skips offloaded image metadata and keeps block order and fallback filenames", async () => {
+  await withTempDir(async (dir) => {
+    const [, image, pdf] = sampleToolResult.content;
+    const files = await writeInlineMedia(
+      {
+        content: [pdf, image, image],
+        structuredContent: {
+          parts: [
+            { ...sampleStructured.parts[0], inline: false },
+            { ...sampleStructured.parts[1], filename: null },
+            { ...sampleStructured.parts[0], filename: "../new chart.png" },
+          ],
+        },
+      },
+      dir
+    );
+    assert.deepEqual(files, [
+      {
+        kind: "methodology_pdf",
+        path: path.join(dir, pdf.resource._meta.title),
+      },
+      { kind: "chart", path: path.join(dir, "new-chart.png") },
+      { kind: null, path: path.join(dir, "chart-2.png") },
+    ]);
+    assert.deepEqual(await readFile(files[0].path), PDF_BYTES);
+    assert.deepEqual(await readFile(files[1].path), CHART_BYTES);
+    assert.deepEqual(await readFile(files[2].path), CHART_BYTES);
   });
 });
 
@@ -237,19 +305,76 @@ test("deliverBeloResult calls only /mcp, puts all media in mediaUrls, and cleanu
 
 test("deliverBeloResult asks for the image and short link by default", async () => {
   await withTempDir(async (mediaRoot) => {
+    const nestedRoot = path.join(mediaRoot, "new", "deliveries");
     let requestedArguments = null;
     const result = await deliverBeloResult({
       accessToken: "test-oauth-token",
       assetId: sampleStructured.itemId,
-      mediaRoot,
+      mediaRoot: nestedRoot,
       fetchImpl: async (_url, init) => {
         requestedArguments = JSON.parse(init.body).params.arguments;
-        return rpcResponse(sampleToolResult);
+        return rpcResponse({
+          content: sampleToolResult.content.slice(0, 2),
+          structuredContent: {
+            ...sampleStructured,
+            parts: sampleStructured.parts.slice(0, 1),
+          },
+        });
       },
     });
     assert.deepEqual(requestedArguments.parts, ["chart"]);
     assert.equal("paper" in requestedArguments, false);
+    assert.deepEqual(result.mediaKinds, ["chart"]);
+    assert.deepEqual(await readFile(result.reply.mediaUrls[0]), CHART_BYTES);
     await result.cleanup();
+    assert.deepEqual(await readdir(nestedRoot), []);
+  });
+});
+
+test("deliverBeloResult leaves no temporary files on bad payloads or partial writes", async () => {
+  await withTempDir(async (mediaRoot) => {
+    const request = {
+      accessToken: "test-oauth-token",
+      assetId: sampleStructured.itemId,
+      mediaRoot,
+    };
+    await assert.rejects(
+      deliverBeloResult({
+        ...request,
+        fetchImpl: async () => new Response(null, { status: 401 }),
+      }),
+      /authorization expired or missing/
+    );
+    assert.deepEqual(await readdir(mediaRoot), []);
+
+    await assert.rejects(
+      deliverBeloResult({
+        ...request,
+        fetchImpl: async () =>
+          rpcResponse({ ...sampleToolResult, structuredContent: {} }),
+      }),
+      /Expected a belo\.deliver\.v1 structured payload/
+    );
+    assert.deepEqual(await readdir(mediaRoot), []);
+
+    await assert.rejects(
+      deliverBeloResult({
+        ...request,
+        fetchImpl: async () =>
+          rpcResponse({
+            ...sampleToolResult,
+            structuredContent: {
+              ...sampleStructured,
+              parts: [
+                sampleStructured.parts[0],
+                { ...sampleStructured.parts[1], filename: "." },
+              ],
+            },
+          }),
+      }),
+      { code: "EISDIR" }
+    );
+    assert.deepEqual(await readdir(mediaRoot), []);
   });
 });
 
@@ -339,7 +464,9 @@ test("belo_deliver sends the picture cleanly, then the clickable link as text, t
     assert.deepEqual(output.details.sent, ["chart", "methodology_pdf"]);
     assert.equal(output.details.link, ASSET_LINK);
     assert.equal(output.content[0].text.includes(ASSET_LINK), false);
-    assert.deepEqual(await readdir(path.join(tmpdir(), "belo-openclaw")), []);
+    await assert.rejects(access(path.dirname(sent[0].mediaUrl)), {
+      code: "ENOENT",
+    });
   } finally {
     restore();
   }
@@ -448,10 +575,12 @@ test("belo_deliver falls back to text when delivery.send is missing or fails", a
     });
     assert.ok(first.content[0].text.includes(ASSET_LINK));
 
+    let failedMediaPath;
     const failingSend = api.registrations[0].tool({
       deliveryContext: { channel: "telegram" },
       delivery: {
-        send: async () => {
+        send: async ({ mediaUrl }) => {
+          failedMediaPath = mediaUrl;
           throw new Error("upload failed");
         },
       },
@@ -461,6 +590,9 @@ test("belo_deliver falls back to text when delivery.send is missing or fails", a
     });
     assert.deepEqual(second.details.sent, []);
     assert.ok(second.content[0].text.includes(ASSET_LINK));
+    await assert.rejects(access(path.dirname(failedMediaPath)), {
+      code: "ENOENT",
+    });
   } finally {
     restore();
   }
@@ -500,6 +632,7 @@ test("openclaw.plugin.json bundles the belo skill and remote OAuth MCP server cl
     assert.ok([...prompt].length <= 128, `prompt too long: ${prompt}`);
   }
   assert.ok(pkg.files.includes("skills"));
+  assert.notEqual(pkg.private, true);
   assert.equal(
     pkg.repository?.url,
     "https://github.com/belo-ai-app/belo-openclaw.git"

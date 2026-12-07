@@ -70,19 +70,26 @@ export async function writeInlineMedia(toolResult, mediaDir) {
   const parts = Array.isArray(toolResult?.structuredContent?.parts)
     ? toolResult.structuredContent.parts
     : [];
-  const inlineImageParts = parts.filter(
-    (part) => part?.inline && String(part.mimeType || "").startsWith("image/")
-  );
   const blocks = Array.isArray(toolResult?.content) ? toolResult.content : [];
   const files = [];
   let imageCount = 0;
+  let nextImagePart = 0;
 
   for (const block of blocks) {
     let bytes = null;
     let part = null;
     let fallbackName = "";
     if (block?.type === "image" && typeof block.data === "string") {
-      part = inlineImageParts[imageCount];
+      while (nextImagePart < parts.length) {
+        const candidate = parts[nextImagePart++];
+        if (
+          candidate?.inline &&
+          String(candidate.mimeType || "").startsWith("image/")
+        ) {
+          part = candidate;
+          break;
+        }
+      }
       imageCount += 1;
       bytes = block.data;
       fallbackName = `${part?.kind || "chart"}-${imageCount}.png`;
@@ -106,7 +113,7 @@ export async function writeInlineMedia(toolResult, mediaDir) {
       `file-${files.length + 1}`
     );
     const filePath = path.join(mediaDir, filename);
-    await writeFile(filePath, Buffer.from(bytes, "base64"));
+    await writeFile(filePath, bytes, "base64");
     files.push({ kind: part?.kind || null, path: filePath });
   }
   return files;
@@ -205,33 +212,38 @@ export async function deliverBeloResult({
     fetchImpl,
   });
 
-  const canAttach = canDeliverSourceReply({
+  const result = formatOpenClawReply(toolResult.structuredContent, [], {
     channel,
-    supportsMediaUrls,
-    allowOutboundMedia,
   });
   let mediaDir = null;
-  let mediaPaths = [];
-  let mediaKinds = [];
-  if (canAttach) {
-    await mkdir(mediaRoot, { recursive: true });
-    mediaDir = await mkdtemp(path.join(mediaRoot, "deliver-"));
+  const mediaKinds = [];
+  if (
+    canDeliverSourceReply({ channel, supportsMediaUrls, allowOutboundMedia })
+  ) {
+    const prefix = path.join(mediaRoot, "deliver-");
     try {
-      const files = await writeInlineMedia(toolResult, mediaDir);
-      mediaPaths = files.map((file) => file.path);
-      mediaKinds = files.map((file) => file.kind);
+      mediaDir = await mkdtemp(prefix);
+    } catch (error) {
+      if (error.code !== "ENOENT") {
+        throw error;
+      }
+      await mkdir(mediaRoot, { recursive: true });
+      mediaDir = await mkdtemp(prefix);
+    }
+    try {
+      for (const file of await writeInlineMedia(toolResult, mediaDir)) {
+        result.reply.mediaUrls.push(file.path);
+        mediaKinds.push(file.kind || "file");
+      }
     } catch (error) {
       await rm(mediaDir, { recursive: true, force: true });
       throw error;
     }
   }
 
-  const result = formatOpenClawReply(toolResult.structuredContent, mediaPaths, {
-    channel,
-  });
   return {
     ...result,
-    mediaKinds: mediaKinds.map((kind) => kind || "file"),
+    mediaKinds,
     cleanup: async () => {
       if (mediaDir) {
         await rm(mediaDir, { recursive: true, force: true });

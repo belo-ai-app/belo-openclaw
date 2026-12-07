@@ -39,12 +39,21 @@ export async function callBeloDeliver({
     throw new Error("A fetch implementation is required.");
   }
 
+  const endpoint = new URL(mcpUrl);
+  if (
+    endpoint.protocol !== "https:" ||
+    (endpoint.hostname !== "belo.ai" && !endpoint.hostname.endsWith(".belo.ai"))
+  ) {
+    throw new Error("mcpUrl must use HTTPS on belo.ai or a belo.ai subdomain.");
+  }
+
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const response = await fetchImpl(mcpUrl, {
+    const response = await fetchImpl(endpoint.href, {
       method: "POST",
+      redirect: "error",
       headers: {
         "Content-Type": "application/json",
         Accept: "application/json, text/event-stream",

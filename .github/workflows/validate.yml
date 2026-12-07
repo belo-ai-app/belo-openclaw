@@ -30,6 +30,7 @@ jobs:
             if (!manifest.skills?.includes("./skills")) throw new Error("missing skills");
             if (manifest.mcpServers?.belo?.url !== "https://belo.ai/mcp") throw new Error("missing mcpServers.belo");
             if (!pkg.files?.includes("skills")) throw new Error("skills missing from package.json files");
+            if (pkg.private === true) throw new Error("package.json must not set private: true");
             console.log("OpenClaw manifest & package checks OK");
           '
           npm pack --dry-run

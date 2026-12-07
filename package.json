@@ -15,7 +15,6 @@
     "openclaw.plugin.json",
     "README.md"
   ],
-  "private": true,
   "license": "MIT",
   "homepage": "https://belo.ai",
   "repository": {

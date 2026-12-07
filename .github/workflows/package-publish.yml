@@ -1,0 +1,31 @@
+name: Publish OpenClaw Plugin to ClawHub
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Preview only without creating a ClawHub release
+        required: false
+        type: boolean
+        default: true
+      topics:
+        description: Comma-separated ClawHub catalog topics
+        required: false
+        type: string
+        default: charts,data-analysis,telegram,mcp,pdf
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    uses: openclaw/clawhub/.github/workflows/package-publish.yml@main
+    with:
+      source: ${{ github.repository }}@${{ github.sha }}
+      owner: belo-ai
+      family: code-plugin
+      dry_run: ${{ inputs.dry_run }}
+      topics: ${{ inputs.topics }}
+    secrets:
+      clawhub_token: ${{ secrets.CLAWHUB_TOKEN }}

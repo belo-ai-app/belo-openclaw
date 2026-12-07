@@ -30,11 +30,11 @@ openclaw plugins inspect belo-ai --runtime --json
 1. The plugin declares Belo's hosted MCP server (`https://belo.ai/mcp`, Streamable HTTP + OAuth) and bundles the `belo` Skill automatically. Authorize Belo in OpenClaw Settings → Connected MCP servers (or add an explicit CLI override if signing in from a terminal):
 
    ```bash
-   openclaw mcp add belo --transport http https://belo.ai/mcp
+   openclaw mcp add belo --url https://belo.ai/mcp --transport streamable-http --auth oauth
    openclaw mcp login belo
    ```
 
-2. Give the `belo_deliver` attachment tool a Belo access token. Create a time-limited API key in Belo under **Settings → Security → API keys** with the `mcp:read` scope and add it to the plugin config:
+2. **Required second step for native chat attachments (`belo_deliver`)**: OpenClaw's MCP OAuth token is held by the Gateway for MCP analysis tools, so `belo_deliver` uses a dedicated Belo access token to fetch and attach rendered images and PDFs. Create a time-limited API key in Belo under **Settings → Security → API keys** with the `mcp:read` scope and add it to the plugin config:
 
    ```json5
    {
